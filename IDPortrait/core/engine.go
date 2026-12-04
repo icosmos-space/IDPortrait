@@ -14,13 +14,52 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	xdraw "golang.org/x/image/draw"
+)
+
+const (
+	// previewMaxSide caps the image sent over Wails IPC / shown in the UI.
+	// Keeping it small makes base64 transfer and preview responsive.
+	previewMaxSide = 1600
+	// sourceMaxSide caps the full-resolution image kept for generation.
+	// Most phone photos stay untouched; huge scans are capped to bound memory.
+	sourceMaxSide = 4096
 )
 
 // Engine hosts ID-photo processing algorithms.
 type Engine struct {
-	mu          sync.Mutex
-	lastDataURL string
-	lastImg     image.Image
+	mu              sync.Mutex
+	lastDataURL     string
+	lastImg         image.Image
+	origImg         image.Image // full-resolution source, kept for generation
+	detectedDataURL string      // preview URL returned by DetectFace (may be rotated)
+	rotation        int         // clockwise degrees DetectFace applied to make photo upright
+}
+
+// isCachedPreview reports whether dataURL is a preview this Engine produced.
+func (e *Engine) isCachedPreview(dataURL string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return dataURL == "" || dataURL == e.lastDataURL || dataURL == e.detectedDataURL
+}
+
+// registerExternalDataURL caches a data URL that did not come from LoadImage
+// (e.g. a camera capture or remote API call) as the full-resolution source.
+func (e *Engine) registerExternalDataURL(dataURL string) (image.Image, error) {
+	img, err := decodeDataURL(dataURL)
+	if err != nil {
+		return nil, err
+	}
+	img = capSourceSize(img)
+	e.mu.Lock()
+	e.origImg = img
+	e.lastImg = img
+	e.lastDataURL = dataURL
+	e.detectedDataURL = ""
+	e.rotation = 0
+	e.mu.Unlock()
+	return img, nil
 }
 
 func NewEngine() *Engine {
@@ -35,7 +74,8 @@ func (e *Engine) LoadImage(path string) (*LoadImageResult, error) {
 
 	var (
 		dataURL string
-		img     image.Image
+		img     image.Image // full-resolution decoded source
+		format  string
 		err     error
 	)
 
@@ -45,35 +85,33 @@ func (e *Engine) LoadImage(path string) (*LoadImageResult, error) {
 		if err != nil {
 			return nil, err
 		}
-		// Re-encode as reasonably sized JPEG for later generate / IPC.
-		dataURL, err = encodeJPEGDataURL(downscale(img, 1600), 90)
-		if err != nil {
-			return nil, err
-		}
-		img, _ = decodeDataURL(dataURL)
 	default:
-		raw, format, openErr := loadImageFile(path)
-		if openErr != nil {
-			return nil, openErr
-		}
-		img = downscale(raw, 1600)
-		if strings.EqualFold(format, "png") || strings.EqualFold(format, "gif") {
-			dataURL, err = encodeJPEGDataURL(img, 90)
-		} else {
-			dataURL, err = encodeJPEGDataURL(img, 90)
-		}
+		img, format, err = loadImageFile(path)
 		if err != nil {
 			return nil, err
 		}
 	}
 
+	img = capSourceSize(img)
+	// Keep the full-resolution image for generation; only the preview sent
+	// over Wails IPC is downscaled. PNG/GIF are converted to JPEG for IPC.
+	preview := downscale(img, previewMaxSide)
+	dataURL, err = encodeJPEGDataURL(preview, 90)
+	if err != nil {
+		return nil, err
+	}
+	_ = format
+
 	e.mu.Lock()
+	e.origImg = img
 	e.lastDataURL = dataURL
-	e.lastImg = img
+	e.lastImg = preview
+	e.detectedDataURL = ""
+	e.rotation = 0
 	e.mu.Unlock()
 
-	w := img.Bounds().Dx()
-	h := img.Bounds().Dy()
+	w := preview.Bounds().Dx()
+	h := preview.Bounds().Dy()
 	if w <= 0 {
 		w = 360
 	}
@@ -200,7 +238,29 @@ func (e *Engine) Generate(p GenerateParams) (*GenerateResult, error) {
 			FaceOK:    true,
 			FaceScore: face.score,
 		},
+		FaceSimilarity: bundle.faceSim,
 	}, nil
+}
+
+// DetectFace runs the precheck and remembers which upright rotation was chosen
+// so Generate can apply the same rotation to the full-resolution original.
+func (e *Engine) DetectFace(src string, opts FaceCheckOptions) (*FaceCheckResult, error) {
+	trimmed := strings.TrimSpace(src)
+	// Camera captures / remote callers send a fresh data URL that never went
+	// through LoadImage. Cache it as the full-res source before checking.
+	if strings.HasPrefix(trimmed, "data:image/") && !e.isCachedPreview(trimmed) {
+		if _, err := e.registerExternalDataURL(trimmed); err != nil {
+			return nil, err
+		}
+	}
+	res, err := DetectFace(src, opts)
+	if err == nil && res != nil && res.OK {
+		e.mu.Lock()
+		e.rotation = res.Rotation
+		e.detectedDataURL = strings.TrimSpace(res.ImgBase64)
+		e.mu.Unlock()
+	}
+	return res, err
 }
 
 func (e *Engine) Export(dir string, _ ExportOptions) (*ExportResult, error) {
@@ -212,21 +272,33 @@ func (e *Engine) Export(dir string, _ ExportOptions) (*ExportResult, error) {
 
 func (e *Engine) resolveSource(sourceImg string) (image.Image, string, error) {
 	sourceImg = strings.TrimSpace(sourceImg)
+
+	e.mu.Lock()
+	orig := e.origImg
+	rotation := e.rotation
+	lastURL := e.lastDataURL
+	detectedURL := e.detectedDataURL
+	e.mu.Unlock()
+
+	// If the caller sent back one of our own previews (the normal Wails flow),
+	// generate from the full-resolution original instead of the downscaled
+	// IPC copy. Apply the same upright rotation DetectFace chose.
+	if (sourceImg == "" || sourceImg == lastURL || sourceImg == detectedURL) && orig != nil {
+		src := orig
+		if rotation != 0 {
+			src = rotateClockwise(toNRGBA(src), rotation)
+		}
+		return src, lastURL, nil
+	}
+
+	// Otherwise the data URL came from an external caller (e.g. remote API):
+	// cache it and keep the resolution intact.
 	if strings.HasPrefix(sourceImg, "data:image/") {
-		img, err := decodeDataURL(sourceImg)
+		img, err := e.registerExternalDataURL(sourceImg)
 		if err != nil {
 			return nil, "", err
 		}
-		img = downscale(img, 1600)
-		url, err := encodeJPEGDataURL(img, 90)
-		if err != nil {
-			return nil, "", err
-		}
-		e.mu.Lock()
-		e.lastImg = img
-		e.lastDataURL = url
-		e.mu.Unlock()
-		return img, url, nil
+		return img, sourceImg, nil
 	}
 
 	e.mu.Lock()
@@ -342,7 +414,18 @@ func downscale(src image.Image, maxSide int) image.Image {
 	}
 	nw := max(1, int(float64(w)*scale))
 	nh := max(1, int(float64(h)*scale))
-	return resizeNearest(src, nw, nh)
+	dst := image.NewRGBA(image.Rect(0, 0, nw, nh))
+	// CatmullRom keeps edges and texture far better than nearest-neighbour,
+	// which used to erase fine detail before matting even started.
+	xdraw.CatmullRom.Scale(dst, dst.Bounds(), src, src.Bounds(), xdraw.Src, nil)
+	return dst
+}
+
+// capSourceSize bounds very large inputs so generation memory stays predictable.
+// downscale is a no-op for images already within the limit, so ordinary phone
+// photos are kept completely untouched.
+func capSourceSize(img image.Image) image.Image {
+	return downscale(img, sourceMaxSide)
 }
 
 func resizeNearest(src image.Image, w, h int) *image.RGBA {

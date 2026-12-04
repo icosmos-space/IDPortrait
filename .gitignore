@@ -35,6 +35,10 @@ IDPortrait/core/testdata_*
 IDPortrait/core/runtime/upscayl/bin/
 IDPortrait/core/runtime/upscayl/models/
 
+# Local scratch dirs used to work around Temp-dir execution policies
+IDPortrait/.wails-tmp/
+IDPortrait/.gotest-tmp/
+
 # Editor/IDE
 # .idea/
 # .vscode/

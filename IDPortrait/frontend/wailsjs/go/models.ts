@@ -59,6 +59,7 @@ export namespace core {
 	    faceBox: number[];
 	    landmarks: number[];
 	    score: number;
+	    rotation?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new FaceCheckResult(source);
@@ -72,6 +73,7 @@ export namespace core {
 	        this.faceBox = source["faceBox"];
 	        this.landmarks = source["landmarks"];
 	        this.score = source["score"];
+	        this.rotation = source["rotation"];
 	    }
 	}
 	export class GenerateParams {
@@ -112,6 +114,7 @@ export namespace core {
 	    faceDetectModel: string;
 	    mattingModel: string;
 	    enableUpscale: boolean;
+	    enableFaceVerify: boolean;
 	    sourceImg: string;
 	
 	    static createFrom(source: any = {}) {
@@ -157,6 +160,7 @@ export namespace core {
 	        this.faceDetectModel = source["faceDetectModel"];
 	        this.mattingModel = source["mattingModel"];
 	        this.enableUpscale = source["enableUpscale"];
+	        this.enableFaceVerify = source["enableFaceVerify"];
 	        this.sourceImg = source["sourceImg"];
 	    }
 	}
@@ -206,6 +210,7 @@ export namespace core {
 	    faceBox: number[];
 	    landmarks: number[];
 	    report: Report;
+	    faceSimilarity?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new GenerateResult(source);
@@ -220,6 +225,7 @@ export namespace core {
 	        this.faceBox = source["faceBox"];
 	        this.landmarks = source["landmarks"];
 	        this.report = this.convertValues(source["report"], Report);
+	        this.faceSimilarity = source["faceSimilarity"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

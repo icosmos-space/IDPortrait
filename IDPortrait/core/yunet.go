@@ -100,6 +100,7 @@ func DetectFace(src string, opts FaceCheckOptions) (*FaceCheckResult, error) {
 			FaceBox:   []float64{hit.x, hit.y, hit.x + hit.w, hit.y + hit.h},
 			Landmarks: lm,
 			Score:     hit.score,
+			Rotation:  angle,
 		}
 		bestView = view
 	}

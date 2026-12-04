@@ -47,6 +47,10 @@ type GenerateParams struct {
 	FaceDetectModel      string  `json:"faceDetectModel"`
 	MattingModel         string  `json:"mattingModel"`
 	EnableUpscale        bool    `json:"enableUpscale"`
+	// EnableFaceVerify re-extracts a face embedding from the generated photo
+	// and compares it with the source photo, rejecting heavy beauty edits
+	// that substantially alter the face. Skipped when ArcFace is unavailable.
+	EnableFaceVerify bool `json:"enableFaceVerify"`
 	// SourceImg is the current origin photo as a data URL.
 	SourceImg string `json:"sourceImg"`
 }
@@ -69,6 +73,9 @@ type FaceCheckResult struct {
 	FaceBox   []float64 `json:"faceBox"`
 	Landmarks []float64 `json:"landmarks"`
 	Score     float64   `json:"score"`
+	// Rotation is the clockwise degrees applied to make the photo upright.
+	// Generate uses it to rotate the full-resolution original the same way.
+	Rotation int `json:"rotation,omitempty"`
 }
 
 // FaceCheckOptions toggles optional import prechecks.
@@ -104,6 +111,10 @@ type GenerateResult struct {
 	FaceBox    []float64    `json:"faceBox"`
 	Landmarks  []float64    `json:"landmarks"`
 	Report     Report       `json:"report"`
+	// FaceSimilarity is the cosine similarity between the source face and
+	// the generated face (ArcFace). nil means verification was unavailable
+	// (weights missing / face not re-detectable).
+	FaceSimilarity *float64 `json:"faceSimilarity,omitempty"`
 }
 
 // ExportOptions controls which outputs to write.

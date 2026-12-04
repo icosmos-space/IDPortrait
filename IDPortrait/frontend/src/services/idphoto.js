@@ -480,6 +480,7 @@ export const IDPhotoService = {
         isRephoto: false,
         isAiImage: false,
       },
+      faceSimilarity: params.enableFaceVerify ? 0.92 : null,
     }
   },
 

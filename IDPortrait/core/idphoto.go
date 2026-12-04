@@ -15,6 +15,7 @@ type idBundle struct {
 	hd      *image.NRGBA
 	std     *image.NRGBA
 	face    faceHit
+	faceSim *float64 // ArcFace similarity between source and generated face
 }
 
 func makeIDPhoto(src *image.NRGBA, p GenerateParams) (*idBundle, error) {
@@ -30,6 +31,8 @@ func makeIDPhoto(src *image.NRGBA, p GenerateParams) (*idBundle, error) {
 		return nil, fmt.Errorf("检测到多张人脸，已拒绝")
 	}
 	face := faces[0]
+	// origFace stays in source-photo coordinates for face-identity checks.
+	origFace := face
 
 	// MODNet is a portrait model. On ID-card scans the face is tiny and the
 	// network latches onto the whole card — zoom to a head-shoulders ROI first.
@@ -55,6 +58,7 @@ func makeIDPhoto(src *image.NRGBA, p GenerateParams) (*idBundle, error) {
 	}
 	featherAlpha(cut, p.MaskFeather)
 	applyBeauty(cut, p.BeautyStrength, p.SkinBright, p.EyeSharp)
+	applyBeautyExtras(cut, face, p) // makeup / brows / hair, driven by BiSeNet labels
 
 	outW, outH := photoPixels(p)
 	std := adjustIDPhoto(cut, face, outW, outH, p.FaceRatio, p.HeadTopDistance)
@@ -69,7 +73,17 @@ func makeIDPhoto(src *image.NRGBA, p GenerateParams) (*idBundle, error) {
 	} else {
 		hd = resizeByMin(std, max(600, outW))
 	}
-	return &idBundle{matting: cut, hd: hd, std: std, face: face}, nil
+
+	// Face-identity check: beauty / matting / composition must not
+	// substantially alter the face. Skipped when ArcFace is unavailable.
+	var faceSim *float64
+	if p.EnableFaceVerify {
+		faceSim = verifyFaceIdentity(src, origFace, std)
+		if faceSim != nil && *faceSim < arcfaceRejectSim {
+			return nil, fmt.Errorf("美颜后人脸特征变化过大（相似度 %.2f），请降低美颜强度后重试", *faceSim)
+		}
+	}
+	return &idBundle{matting: cut, hd: hd, std: std, face: face, faceSim: faceSim}, nil
 }
 
 func eyeRoll(f faceHit) float64 {

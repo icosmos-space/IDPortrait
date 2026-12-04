@@ -81,6 +81,7 @@ export function createDefaultParams() {
     faceDetectModel: '',
     mattingModel: '',
     enableUpscale: false,
+    enableFaceVerify: true,
   }
 }
 

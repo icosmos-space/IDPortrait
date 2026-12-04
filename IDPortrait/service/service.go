@@ -45,7 +45,7 @@ func (s *Service) LoadImage(path string) (*core.LoadImageResult, error) {
 }
 
 func (s *Service) DetectFace(src string, opts core.FaceCheckOptions) (*core.FaceCheckResult, error) {
-	return core.DetectFace(src, opts)
+	return s.engine.DetectFace(src, opts)
 }
 
 func (s *Service) Generate(params core.GenerateParams) (*core.GenerateResult, error) {

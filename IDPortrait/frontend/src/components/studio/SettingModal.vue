@@ -83,6 +83,10 @@ function onRemoteSwitch(v) {
         <label>AI 图片预检</label>
         <n-switch v-model:value="setting.enableAiDetect" size="small" />
       </div>
+      <div class="field switch-row">
+        <label>人脸一致性校验（防过度美颜）</label>
+        <n-switch v-model:value="setting.checkFaceVerify" size="small" />
+      </div>
 
       <n-collapse
         class="precheck-collapse"

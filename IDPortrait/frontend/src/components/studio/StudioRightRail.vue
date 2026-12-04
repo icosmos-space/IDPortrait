@@ -115,7 +115,8 @@ const emit = defineEmits(['update:expandedPanels'])
         </div>
       </n-collapse-item>
 
-      <n-collapse-item title="智能正装" name="cloth">
+      <n-collapse-item title="智能正装（规划中）" name="cloth">
+        <p style="margin: 0 0 10px; font-size: 12px; color: #64748b; line-height: 1.5">换装功能尚未实现，当前开关与滑块暂不生效。</p>
         <div class="field switch-row">
           <label>智能换正装</label>
           <n-switch v-model:value="params.enableCloth" size="small" />

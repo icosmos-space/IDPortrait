@@ -136,6 +136,7 @@ export function useStudio() {
     checkBlur: true,
     checkMosaic: true,
     checkParse: true,
+    checkFaceVerify: true,
     remoteEnabled: false,
     remotePort: 8787,
     progressStyle: 'ghost',
@@ -426,7 +427,11 @@ export function useStudio() {
       return
     }
     showActiveResult()
-    message.success('生成完成')
+    if (typeof payload.faceSimilarity === 'number') {
+      message.success(`生成完成（人脸一致性 ${(payload.faceSimilarity * 100).toFixed(0)}%）`)
+    } else {
+      message.success('生成完成')
+    }
   }
 
   function normalizeGenerateResult(res) {
@@ -456,6 +461,7 @@ export function useStudio() {
         isRephoto: report.isRephoto ?? report.IsRephoto ?? false,
         isAiImage: report.isAiImage ?? report.IsAiImage ?? false,
       },
+      faceSimilarity: payload.faceSimilarity ?? payload.FaceSimilarity ?? null,
     }
   }
 
@@ -606,6 +612,7 @@ export function useStudio() {
         if (typeof saved.checkBlur === 'boolean') setting.checkBlur = saved.checkBlur
         if (typeof saved.checkMosaic === 'boolean') setting.checkMosaic = saved.checkMosaic
         if (typeof saved.checkParse === 'boolean') setting.checkParse = saved.checkParse
+        if (typeof saved.checkFaceVerify === 'boolean') setting.checkFaceVerify = saved.checkFaceVerify
       }
     } catch {
       // keep defaults
@@ -856,6 +863,7 @@ export function useStudio() {
     try {
       const raw = await IDPhotoService.Generate({
         ...params,
+        enableFaceVerify: params.enableFaceVerify ?? !!setting.checkFaceVerify,
         sourceImg: originView.value.img,
       })
       // Wails / HTTP / mock 统一在这里收尾，避免桌面端一直停在「处理中」
@@ -1117,6 +1125,7 @@ export function useStudio() {
         checkBlur: !!setting.checkBlur,
         checkMosaic: !!setting.checkMosaic,
         checkParse: !!setting.checkParse,
+        checkFaceVerify: !!setting.checkFaceVerify,
       }))
     } catch {
       // ignore storage failures
